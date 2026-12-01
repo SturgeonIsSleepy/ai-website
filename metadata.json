@@ -1,0 +1,6 @@
+{
+  "name": "Magpie AI Agent",
+  "description": "面向 Magpie 服务端模型的下一代网页端 AI Agent 预览工作台，集成多轮流式对话、可视化工具调用与图像生成工坊。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
