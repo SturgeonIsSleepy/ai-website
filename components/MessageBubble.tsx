@@ -1,9 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { motion } from 'motion/react';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { m } from 'motion/react';
 import {
   Copy,
   Check,
@@ -14,6 +12,11 @@ import {
   Feather,
 } from 'lucide-react';
 import type { ChatMessage, GeneratedArtwork } from '@/lib/agent-types';
+import {
+  exportProceduralPngDataUrl,
+  parseProceduralScene,
+} from '@/lib/client-art-renderer';
+import { LiteMarkdown } from './LiteMarkdown';
 import { ToolCallCard } from './ToolCallCard';
 import { ResilientImage } from './ResilientImage';
 import { cn } from '@/lib/utils';
@@ -43,9 +46,21 @@ export function MessageBubble({
     }
   };
 
+  const handleDownloadArtwork = (art: GeneratedArtwork) => {
+    const isProc = Boolean(parseProceduralScene(art.imageUrl));
+    const url = isProc
+      ? exportProceduralPngDataUrl(art.imageUrl, art.seed, art.aspectRatio)
+      : art.imageUrl;
+    if (!url) return;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `magpie-${art.seed}.png`;
+    a.click();
+  };
+
   if (isUser) {
     return (
-      <motion.div
+      <m.div
         initial={{ opacity: 0, y: 12, filter: 'blur(4px)' }}
         animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
         transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
@@ -54,12 +69,12 @@ export function MessageBubble({
         <div className="max-w-[85%] sm:max-w-[74%] rounded-2xl rounded-tr-sm px-4 py-2.5 bg-white/[0.08] border border-white/[0.1] text-slate-100 text-[15px] leading-relaxed">
           <p className="whitespace-pre-wrap break-words">{message.content}</p>
         </div>
-      </motion.div>
+      </m.div>
     );
   }
 
   return (
-    <motion.div
+    <m.div
       initial={{ opacity: 0, y: 12, filter: 'blur(4px)' }}
       animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
       transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
@@ -73,14 +88,12 @@ export function MessageBubble({
       </div>
 
       <div className="flex-1 min-w-0 space-y-3">
-        {/* Clean unboxed model label */}
         <div className="flex items-center gap-2 text-xs text-slate-500">
           <span className="font-semibold text-slate-200 font-display tracking-tight">
             {message.modelLabel || 'Magpie-4 Omni'}
           </span>
         </div>
 
-        {/* Tool Calls Pipeline */}
         {message.toolCalls && message.toolCalls.length > 0 && (
           <div className="space-y-2 max-w-2xl">
             {message.toolCalls.map((call, idx) => (
@@ -89,7 +102,6 @@ export function MessageBubble({
           </div>
         )}
 
-        {/* Error notice */}
         {message.error && (
           <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 flex items-start gap-2.5 text-sm text-rose-200 max-w-2xl">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" aria-hidden="true" />
@@ -97,14 +109,11 @@ export function MessageBubble({
           </div>
         )}
 
-        {/* Markdown Text */}
         {(message.content || message.isStreaming) && (
           <div className="text-slate-200 max-w-3xl">
-            <div className="magpie-markdown">
-              <Markdown remarkPlugins={[remarkGfm]}>{message.content}</Markdown>
-            </div>
+            <LiteMarkdown content={message.content} />
             {message.isStreaming && (
-              <motion.span
+              <m.span
                 aria-label="正在生成回复"
                 animate={{ opacity: [0.3, 1, 0.3] }}
                 transition={{ duration: 0.9, repeat: Infinity }}
@@ -114,11 +123,10 @@ export function MessageBubble({
           </div>
         )}
 
-        {/* Inline Generated Images with Curtain Reveal */}
         {message.images && message.images.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl pt-1">
             {message.images.map((art) => (
-              <motion.div
+              <m.div
                 key={art.id}
                 initial={{ opacity: 0, scale: 0.96, filter: 'blur(10px)' }}
                 animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
@@ -138,6 +146,7 @@ export function MessageBubble({
                     src={art.imageUrl}
                     alt={art.prompt}
                     title={art.title}
+                    seed={art.seed}
                     className="w-full h-full"
                     imageClassName="group-hover/img:scale-[1.03] transition-transform duration-700"
                   />
@@ -154,22 +163,21 @@ export function MessageBubble({
                   <span className="truncate tabular-nums">
                     {art.style} · {art.aspectRatio}
                   </span>
-                  <a
-                    href={art.imageUrl}
-                    download={`magpie-${art.seed}.jpg`}
-                    aria-label={`下载图像：${art.title}`}
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadArtwork(art)}
+                    aria-label={`导出图像：${art.title}`}
                     className="inline-flex items-center gap-1 text-slate-300 hover:text-sky-300 transition-colors whitespace-nowrap shrink-0"
                   >
                     <Download className="w-3 h-3" aria-hidden="true" />
                     <span>下载</span>
-                  </a>
+                  </button>
                 </div>
-              </motion.div>
+              </m.div>
             ))}
           </div>
         )}
 
-        {/* Quiet Action Row */}
         {!message.isStreaming && message.content && (
           <div
             className={cn(
@@ -209,6 +217,6 @@ export function MessageBubble({
           </div>
         )}
       </div>
-    </motion.div>
+    </m.div>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import {
-  motion,
+  m,
   AnimatePresence,
   useMotionValue,
   useMotionTemplate,
@@ -200,7 +200,7 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
   const isAdminPreviewMatch = currentCode === ADMIN_PASSCODE;
 
   return (
-    <motion.div
+    <m.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0, scale: 1.03, filter: 'blur(12px)' }}
@@ -209,7 +209,7 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
       className="relative min-h-dvh w-full bg-[#06070A] text-slate-100 flex flex-col items-center justify-center px-4 py-10 overflow-hidden"
     >
       {/* Interactive cursor-reactive obsidian spotlight */}
-      <motion.div
+      <m.div
         aria-hidden="true"
         style={{ background: spotlightBg }}
         className="pointer-events-none fixed inset-0 z-0"
@@ -220,7 +220,7 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0 flex items-center justify-center overflow-hidden"
       >
-        <motion.div
+        <m.div
           animate={{ rotate: 360 }}
           transition={{ duration: 48, repeat: Infinity, ease: 'linear' }}
           className="w-[620px] h-[620px] rounded-full border border-white/[0.04]"
@@ -232,7 +232,7 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
       </div>
 
       {/* Main Portal Card */}
-      <motion.div
+      <m.div
         initial={{ opacity: 0, y: 22, filter: 'blur(10px)' }}
         animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
         transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
@@ -240,14 +240,14 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
       >
         {/* Brand Emblem + Kinetic Title */}
         <div className="text-center space-y-4">
-          <motion.div
+          <m.div
             initial={{ scale: 0.85, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ type: 'spring', stiffness: 280, damping: 22, delay: 0.08 }}
             className="mx-auto w-13 h-13 rounded-2xl bg-gradient-to-b from-white/[0.12] to-white/[0.03] border border-white/[0.12] flex items-center justify-center shadow-[0_0_40px_rgba(56,189,248,0.18)]"
           >
             <Feather className="w-6 h-6 text-sky-300" aria-hidden="true" />
-          </motion.div>
+          </m.div>
 
           <div className="space-y-1.5">
             <h1 className="font-display text-3xl sm:text-[34px] font-semibold tracking-tight text-white [text-wrap:balance]">
@@ -289,7 +289,7 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
                   )}
                 >
                   {active && (
-                    <motion.span
+                    <m.span
                       layoutId="gateRoleTab"
                       transition={{ type: 'spring', stiffness: 420, damping: 32 }}
                       className="absolute inset-0 rounded-xl bg-white/[0.1] border border-white/[0.09]"
@@ -304,7 +304,7 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
 
           <AnimatePresence mode="wait">
             {mode === 'guest' ? (
-              <motion.div
+              <m.div
                 key="guest-panel"
                 initial={{ opacity: 0, y: 10, filter: 'blur(4px)' }}
                 animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
@@ -336,7 +336,7 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
                   )}
                 >
                   {/* Luminous fill trail */}
-                  <motion.div
+                  <m.div
                     aria-hidden="true"
                     animate={{
                       width: `${Math.max(0, verifyProgress * 100)}%`,
@@ -367,7 +367,7 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
                   </div>
 
                   {/* Draggable / Accessible Button Puck */}
-                  <motion.button
+                  <m.button
                     type="button"
                     aria-label="拖动或点击完成人机验证进入访客体验"
                     onClick={() => {
@@ -397,16 +397,16 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
                     ) : (
                       <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     )}
-                  </motion.button>
+                  </m.button>
                 </div>
 
                 <div className="flex items-center justify-center gap-2 text-[11px] text-slate-500 tabular-nums">
                   <ShieldCheck className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                   <span>访客获赠 30 额度 · 支持全部模型与文生图预览</span>
                 </div>
-              </motion.div>
+              </m.div>
             ) : (
-              <motion.form
+              <m.form
                 key="passcode-panel"
                 initial={{ opacity: 0, y: 10, filter: 'blur(4px)' }}
                 animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
@@ -428,7 +428,7 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
                 </div>
 
                 {/* 6-Digit Luminous Slots */}
-                <motion.div
+                <m.div
                   key={shakeKey}
                   animate={
                     passcodeError ? { x: [0, -8, 8, -5, 5, 0] } : { x: 0 }
@@ -459,7 +459,7 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
                       )}
                     />
                   ))}
-                </motion.div>
+                </m.div>
 
                 {passcodeError && (
                   <p role="alert" className="text-xs text-rose-400 text-center">
@@ -467,7 +467,7 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
                   </p>
                 )}
 
-                <motion.button
+                <m.button
                   whileTap={{ scale: 0.98 }}
                   type="submit"
                   disabled={Boolean(enteringRole)}
@@ -489,7 +489,7 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
                       <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </>
                   )}
-                </motion.button>
+                </m.button>
 
                 {/* Quiet Preview Quick-Fill Helpers */}
                 <div className="flex items-center justify-center gap-3 text-[11px] text-slate-500 pt-0.5">
@@ -517,11 +517,11 @@ export function AccessGate({ onAuthenticated }: AccessGateProps) {
                     管理员码 {ADMIN_PASSCODE}
                   </button>
                 </div>
-              </motion.form>
+              </m.form>
             )}
           </AnimatePresence>
         </div>
-      </motion.div>
-    </motion.div>
+      </m.div>
+    </m.div>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence } from 'motion/react';
 import {
   X,
   Lock,
@@ -141,7 +141,7 @@ export function AdminSystemPromptModal({
   return (
     <AnimatePresence onExitComplete={handleOpenSync}>
       {open && (
-        <motion.div
+        <m.div
           role="dialog"
           aria-modal="true"
           aria-label="身份与管理员控制台"
@@ -152,7 +152,7 @@ export function AdminSystemPromptModal({
           onClick={onClose}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
         >
-          <motion.div
+          <m.div
             initial={{ opacity: 0, scale: 0.95, y: 14, filter: 'blur(6px)' }}
             animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
             exit={{ opacity: 0, scale: 0.96, y: 8, filter: 'blur(4px)' }}
@@ -243,7 +243,7 @@ export function AdminSystemPromptModal({
                       </button>
                     </div>
 
-                    <motion.div
+                    <m.div
                       key={shakeKey}
                       animate={codeError ? { x: [0, -7, 7, -4, 4, 0] } : { x: 0 }}
                       transition={{ duration: 0.34 }}
@@ -265,7 +265,7 @@ export function AdminSystemPromptModal({
                           className="h-12 w-full rounded-xl text-center font-mono text-base font-semibold bg-black/60 border border-white/[0.12] text-white focus:outline-none focus:border-sky-400/70 tabular-nums"
                         />
                       ))}
-                    </motion.div>
+                    </m.div>
 
                     {codeError && (
                       <p role="alert" className="text-xs text-rose-400">
@@ -411,8 +411,8 @@ export function AdminSystemPromptModal({
                 </div>
               )}
             </div>
-          </motion.div>
-        </motion.div>
+          </m.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

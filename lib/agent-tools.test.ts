@@ -41,12 +41,12 @@ test('executeAgentTool returns structured weather, time, and artwork outputs', (
     aspectRatio: '16:9',
   });
   assert.ok(image.generatedImage);
-  assert.equal(image.generatedImage?.imageUrl, '/images/cyber-jiangnan.jpg');
+  assert.equal(image.generatedImage?.imageUrl, 'procedural:cyber-jiangnan');
 });
 
 test('matchCuratedArtwork matches ink magpie prompt to botanical ink artwork', () => {
   const art = matchCuratedArtwork('一只栖息在冬梅枝头的水墨喜鹊国画', '水墨概念', '3:4');
-  assert.equal(art.imageUrl, '/images/ink-botanical.jpg');
+  assert.equal(art.imageUrl, 'procedural:ink-botanical');
   assert.equal(art.aspectRatio, '3:4');
 });
 

@@ -220,7 +220,7 @@ export function runPreviewAgentTurn(
   if (images.length > 0) {
     const img = images[0];
     sections.push(
-      `已通过 **Magpie 视觉生成管线** 完成图像创作，作品同步归档至右侧「图像工坊」：\n\n` +
+      `已通过 **Magpie 客户端视觉引擎** 完成图像创作，作品同步归档至右上角「画廊」：\n\n` +
         `- **画面主题**：${img.title}\n` +
         `- **风格与画幅**：${img.style} · ${img.aspectRatio} · Seed \`${img.seed}\`\n\n` +
         `你可以点击下方预览图全屏查看细节、直接下载原图，或告诉我需要微调的光影与构图方向。`
@@ -300,7 +300,7 @@ export function runPreviewAgentTurn(
       );
     } else if (isImageIntent && !enabledSet.has('generate_image')) {
       sections.push(
-        `你请求生成图片，但当前 **「视觉图像生成」工具已关闭**。\n\n请在右侧「工具与模型」面板或「工具目录」中重新启用 \`generate_image\`，或者直接切换到顶部的 **图像工坊** 进行创作。`
+        `你请求生成图片，但当前 **「视觉图像生成」工具已关闭**。\n\n请以管理员身份打开右上角「管理员控制台」重新启用 \`generate_image\` 工具。`
       );
     } else if (toolCalls.some((t) => t.toolId === 'search_knowledge')) {
       sections.push(
@@ -312,10 +312,10 @@ export function runPreviewAgentTurn(
     } else {
       sections.push(
         `收到你的消息：「${trimmed}」。\n\n` +
-          `当前运行在 **Magpie 预览演示模式**，你可以直接测试以下三大核心能力：\n\n` +
+          `当前运行在 **Magpie 客户端轻量预览模式**（零服务端算力占用），你可以直接测试以下三大核心能力：\n\n` +
           `- **工具调用**：试着问 *“查询北京和上海今天的天气，并计算温差”* 或 *“计算 18500 * 1.08^5”*\n` +
-          `- **图像生成**：试着输入 *“帮我画一张雨夜江南水乡建筑摄影图”*，或切换到顶部 **图像工坊**\n` +
-          `- **实时云端推理**：在右上角控制抽屉中切换至 **实时云端推理**，即可直接体验真实 LLM 对话与函数调用（配置 \`MAGPIE_API_URL\` 后将直连你的 Magpie 服务器）。`
+          `- **客户端生图**：点亮输入框左下角「生图」或输入 *“帮我画一张雨夜江南水乡建筑摄影图”*\n` +
+          `- **管理员控制台**：点击右上角身份按钮并输入管理员码 \`000000\`，即可编辑系统级提示词或切换至真实服务器通道。`
       );
     }
   }

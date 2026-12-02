@@ -1,8 +1,11 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import {
-  motion,
+  LazyMotion,
+  domAnimation,
+  m,
   AnimatePresence,
   useMotionValue,
   useSpring,
@@ -30,6 +33,7 @@ import {
   type MagpieModelId,
 } from '@/lib/access-control';
 import { CURATED_ARTWORK_CATALOG, TOOL_DEFINITIONS } from '@/lib/agent-tools';
+import { runPreviewAgentTurn } from '@/lib/preview-engine';
 import type {
   ChatMessage,
   ChatSession,
@@ -41,11 +45,20 @@ import type {
 } from '@/lib/agent-types';
 import { AccessGate } from './AccessGate';
 import { QuotaHaloComposer } from './QuotaHaloComposer';
-import { AdminSystemPromptModal } from './AdminSystemPromptModal';
 import { MessageBubble } from './MessageBubble';
-import { ImageLightbox } from './ImageLightbox';
 import { ResilientImage } from './ResilientImage';
 import { cn } from '@/lib/utils';
+
+const AdminSystemPromptModal = dynamic(
+  () =>
+    import('./AdminSystemPromptModal').then((mod) => mod.AdminSystemPromptModal),
+  { ssr: false }
+);
+
+const ImageLightbox = dynamic(
+  () => import('./ImageLightbox').then((mod) => mod.ImageLightbox),
+  { ssr: false }
+);
 
 const STORAGE_SESSIONS_KEY = 'magpie_minimal_sessions_v2';
 const STORAGE_AUTH_KEY = 'magpie_auth_session_v2';
@@ -123,7 +136,7 @@ export function AgentWorkspace({ initialStatus }: AgentWorkspaceProps) {
 
   const [selectedModelId, setSelectedModelId] = useState<MagpieModelId>('magpie-4-omni');
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>('preview');
-  const [serverStatus, setServerStatus] = useState<ServerStatus>(initialStatus);
+  const serverStatus = initialStatus;
 
   // On-demand minimal drawers & modals
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -153,7 +166,7 @@ export function AgentWorkspace({ initialStatus }: AgentWorkspaceProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const streamTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Subtle ambient cursor aura
+  // Subtle ambient cursor aura (100% GPU compositor)
   const mouseX = useMotionValue(720);
   const mouseY = useMotionValue(300);
   const smoothX = useSpring(mouseX, { stiffness: 100, damping: 24 });
@@ -162,7 +175,7 @@ export function AgentWorkspace({ initialStatus }: AgentWorkspaceProps) {
 
   const selectedModel = getModelById(selectedModelId);
 
-  // Hydrate client state cleanly via microtask
+  // Hydrate client state cleanly via microtask (zero server calls)
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
@@ -204,7 +217,6 @@ export function AgentWorkspace({ initialStatus }: AgentWorkspaceProps) {
   const activeSession =
     sessions.find((s) => s.id === activeSessionId) ?? sessions[0];
 
-  // Persist auth in sessionStorage so refreshes stay signed in during preview
   useEffect(() => {
     if (!hydrated) return;
     try {
@@ -218,7 +230,6 @@ export function AgentWorkspace({ initialStatus }: AgentWorkspaceProps) {
     }
   }, [authSession, hydrated]);
 
-  // Persist chat sessions
   useEffect(() => {
     if (!hydrated || isSending) return;
     try {
@@ -227,16 +238,6 @@ export function AgentWorkspace({ initialStatus }: AgentWorkspaceProps) {
       // Ignore storage errors
     }
   }, [sessions, isSending, hydrated]);
-
-  // Refresh server status once
-  useEffect(() => {
-    fetch('/api/agent/status')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: ServerStatus | null) => {
-        if (data) setServerStatus(data);
-      })
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -371,34 +372,48 @@ export function AgentWorkspace({ initialStatus }: AgentWorkspaceProps) {
       );
 
       try {
-        const res = await fetch('/api/agent/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            messages: [...priorMessages, userMsg].map((m) => ({
-              role: m.role,
-              content: m.content,
-            })),
-            enabledTools,
-            mode: runtimeMode,
-            systemPrompt,
-            modelId: modelSpec.id,
-          }),
-        });
+        let returnedTools: ToolCallRecord[] = [];
+        let returnedImages: GeneratedArtwork[] = [];
+        let fullText = '';
+        let modelLabel = modelSpec.name;
 
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || `请求失败 (${res.status})`);
+        if (runtimeMode === 'preview') {
+          // 100% Client-Side Execution — ZERO server traffic, ZERO server CPU!
+          const effectivePrompt =
+            modelSpec.supportsImageFocus &&
+            !/(画|生成|绘制|出图|image|draw)/i.test(text)
+              ? `帮我生成一张 ${text}`
+              : text;
+          const plan = runPreviewAgentTurn(effectivePrompt, enabledTools);
+          returnedTools = plan.toolCalls;
+          returnedImages = plan.images;
+          fullText = plan.content;
+        } else {
+          // Live Server Mode (only hits network when explicitly switched by Admin)
+          const res = await fetch('/api/agent/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              messages: [...priorMessages, userMsg].map((m) => ({
+                role: m.role,
+                content: m.content,
+              })),
+              enabledTools,
+              mode: runtimeMode,
+              systemPrompt,
+              modelId: modelSpec.id,
+            }),
+          });
+
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || `请求失败 (${res.status})`);
+          }
+          returnedTools = Array.isArray(data.toolCalls) ? data.toolCalls : [];
+          returnedImages = Array.isArray(data.images) ? data.images : [];
+          fullText = data.content || '';
+          modelLabel = data.modelLabel || modelSpec.name;
         }
-
-        const returnedTools: ToolCallRecord[] = Array.isArray(data.toolCalls)
-          ? data.toolCalls
-          : [];
-        const returnedImages: GeneratedArtwork[] = Array.isArray(data.images)
-          ? data.images
-          : [];
-        const fullText: string = data.content || '';
-        const modelLabel: string = data.modelLabel || modelSpec.name;
 
         if (returnedTools.length > 0) {
           const runningTools: ToolCallRecord[] = returnedTools.map((t) => ({
@@ -413,7 +428,7 @@ export function AgentWorkspace({ initialStatus }: AgentWorkspaceProps) {
             )
           );
 
-          await new Promise((r) => setTimeout(r, 340));
+          await new Promise((r) => setTimeout(r, 320));
 
           updateSessionMessages(targetSessionId, (msgs) =>
             msgs.map((m) =>
@@ -447,7 +462,7 @@ export function AgentWorkspace({ initialStatus }: AgentWorkspaceProps) {
         }
 
         let cursor = 0;
-        const stepSize = Math.max(4, Math.ceil(fullText.length / 34));
+        const stepSize = Math.max(4, Math.ceil(fullText.length / 32));
 
         await new Promise<void>((resolve) => {
           if (streamTimerRef.current) clearInterval(streamTimerRef.current);
@@ -527,132 +542,199 @@ export function AgentWorkspace({ initialStatus }: AgentWorkspaceProps) {
 
   const isEmptyChat = !activeSession || activeSession.messages.length === 0;
 
-  // Render Access Gate until verified
   if (!hydrated) {
     return <div className="min-h-dvh w-full bg-[#06070A]" />;
   }
 
   return (
-    <AnimatePresence mode="wait">
-      {!authSession ? (
-        <AccessGate
-          key="access-gate"
-          onAuthenticated={(session) => {
-            setAuthSession(session);
-            setQuotaError(null);
-          }}
-        />
-      ) : (
-        <motion.div
-          key="obsidian-workspace"
-          initial={{ opacity: 0, scale: 0.985, filter: 'blur(8px)' }}
-          animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-          onPointerMove={(e) => {
-            mouseX.set(e.clientX);
-            mouseY.set(e.clientY);
-          }}
-          className="relative h-dvh w-full flex flex-col overflow-hidden bg-[#06070A] text-slate-100"
-        >
-          {/* Interactive Ambient Cursor Glow */}
-          <motion.div
-            aria-hidden="true"
-            style={{ background: ambientBg }}
-            className="pointer-events-none fixed inset-0 z-0"
+    <LazyMotion features={domAnimation} strict>
+      <AnimatePresence mode="wait">
+        {!authSession ? (
+          <AccessGate
+            key="access-gate"
+            onAuthenticated={(session) => {
+              setAuthSession(session);
+              setQuotaError(null);
+            }}
           />
+        ) : (
+          <m.div
+            key="obsidian-workspace"
+            initial={{ opacity: 0, scale: 0.985, filter: 'blur(8px)' }}
+            animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            onPointerMove={(e) => {
+              mouseX.set(e.clientX);
+              mouseY.set(e.clientY);
+            }}
+            className="relative h-dvh w-full flex flex-col overflow-hidden bg-[#06070A] text-slate-100"
+          >
+            {/* Interactive Ambient Cursor Glow */}
+            <m.div
+              aria-hidden="true"
+              style={{ background: ambientBg }}
+              className="pointer-events-none fixed inset-0 z-0"
+            />
 
-          {/* Ultra-Minimal Top Navigation Bar */}
-          <header className="relative z-20 h-14 shrink-0 px-3.5 sm:px-6 flex items-center justify-between gap-4 border-b border-white/[0.06] bg-[#06070A]/75 backdrop-blur-xl">
-            {/* Left: History Drawer Trigger + Brand */}
-            <div className="flex items-center gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setHistoryOpen(true)}
-                aria-label="打开历史会话抽屉"
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
-              >
-                <PanelLeft className="w-4 h-4" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={handleCreateSession}
-                className="flex items-center gap-2 group whitespace-nowrap shrink-0"
-              >
-                <span className="w-6 h-6 rounded-lg bg-white/[0.08] border border-white/[0.1] flex items-center justify-center text-sky-300 group-hover:border-sky-400/40 transition-colors">
-                  <Feather className="w-3.5 h-3.5" aria-hidden="true" />
-                </span>
-                <span className="font-display font-semibold text-sm tracking-tight text-white">
-                  Magpie
-                </span>
-              </button>
-            </div>
+            {/* Ultra-Minimal Top Navigation Bar */}
+            <header className="relative z-20 h-14 shrink-0 px-3.5 sm:px-6 flex items-center justify-between gap-4 border-b border-white/[0.06] bg-[#06070A]/75 backdrop-blur-xl">
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setHistoryOpen(true)}
+                  aria-label="打开历史会话抽屉"
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
+                >
+                  <PanelLeft className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCreateSession}
+                  className="flex items-center gap-2 group whitespace-nowrap shrink-0"
+                >
+                  <span className="w-6 h-6 rounded-lg bg-white/[0.08] border border-white/[0.1] flex items-center justify-center text-sky-300 group-hover:border-sky-400/40 transition-colors">
+                    <Feather className="w-3.5 h-3.5" aria-hidden="true" />
+                  </span>
+                  <span className="font-display font-semibold text-sm tracking-tight text-white">
+                    Magpie
+                  </span>
+                </button>
+              </div>
 
-            {/* Center: Quiet Active Session Title (when chatting) */}
-            <div className="hidden md:block text-xs text-slate-500 truncate max-w-xs">
-              {!isEmptyChat ? activeSession.title : ''}
-            </div>
+              <div className="hidden md:block text-xs text-slate-500 truncate max-w-xs">
+                {!isEmptyChat ? activeSession.title : ''}
+              </div>
 
-            {/* Right: Minimal Gallery + Identity / Admin Control */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setGalleryOpen(true)}
-                aria-label="打开视觉作品画廊"
-                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0"
-              >
-                <ImageIcon className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-                <span>画廊</span>
-              </button>
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setGalleryOpen(true)}
+                  aria-label="打开视觉作品画廊"
+                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                  <span>画廊</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setAdminModalOpen(true)}
-                aria-label={`当前身份：${authSession.label}，点击管理权限与系统提示词`}
-                className={cn(
-                  'inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap shrink-0',
-                  authSession.role === 'admin'
-                    ? 'bg-sky-400/12 border-sky-400/35 text-sky-200 hover:bg-sky-400/18'
-                    : 'bg-white/[0.03] border-white/[0.1] text-slate-200 hover:bg-white/[0.07]'
-                )}
-              >
-                {authSession.role === 'admin' ? (
-                  <ShieldCheck className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
-                ) : (
-                  <Lock className="w-3 h-3 text-slate-400" aria-hidden="true" />
-                )}
-                <span>{authSession.label}</span>
-              </button>
-            </div>
-          </header>
+                <button
+                  type="button"
+                  onClick={() => setAdminModalOpen(true)}
+                  aria-label={`当前身份：${authSession.label}，点击管理权限与系统提示词`}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 h-9 px-3 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap shrink-0',
+                    authSession.role === 'admin'
+                      ? 'bg-sky-400/12 border-sky-400/35 text-sky-200 hover:bg-sky-400/18'
+                      : 'bg-white/[0.03] border-white/[0.1] text-slate-200 hover:bg-white/[0.07]'
+                  )}
+                >
+                  {authSession.role === 'admin' ? (
+                    <ShieldCheck className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
+                  ) : (
+                    <Lock className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                  )}
+                  <span>{authSession.label}</span>
+                </button>
+              </div>
+            </header>
 
-          {/* Main Single-Canvas Focus Area */}
-          <main className="relative z-10 flex-1 min-h-0 flex flex-col">
-            {isEmptyChat ? (
-              /* Ultra-Minimal Centered Welcome Canvas */
-              <div className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 pb-8">
-                <div className="w-full max-w-3xl space-y-8">
-                  {/* Kinetic Editorial Title */}
-                  <motion.div
-                    initial={{ opacity: 0, y: 18, filter: 'blur(8px)' }}
-                    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                    transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-                    className="text-center space-y-3"
-                  >
-                    <h1 className="font-display text-3xl sm:text-[42px] font-semibold tracking-tight text-white leading-[1.16] [text-wrap:balance]">
-                      你好，此刻想探索什么？
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-400">
-                      {selectedModel.name} · {selectedModel.tagline}
-                    </p>
-                  </motion.div>
+            {/* Main Single-Canvas Focus Area */}
+            <main className="relative z-10 flex-1 min-h-0 flex flex-col">
+              {isEmptyChat ? (
+                <div className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 pb-8">
+                  <div className="w-full max-w-3xl space-y-8">
+                    <m.div
+                      initial={{ opacity: 0, y: 18, filter: 'blur(8px)' }}
+                      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                      transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+                      className="text-center space-y-3"
+                    >
+                      <h1 className="font-display text-3xl sm:text-[42px] font-semibold tracking-tight text-white leading-[1.16] [text-wrap:balance]">
+                        你好，此刻想探索什么？
+                      </h1>
+                      <p className="text-xs sm:text-sm text-slate-400">
+                        {selectedModel.name} · {selectedModel.tagline}
+                      </p>
+                    </m.div>
 
-                  {/* Centerpiece Luminous Quota Halo Composer */}
-                  <motion.div
-                    initial={{ opacity: 0, y: 14 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.55, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-                  >
+                    <m.div
+                      initial={{ opacity: 0, y: 14 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.55, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+                    >
+                      <QuotaHaloComposer
+                        value={inputValue}
+                        onChange={(v) => {
+                          setInputValue(v);
+                          if (quotaError) setQuotaError(null);
+                        }}
+                        onSubmit={() => sendMessage()}
+                        isSending={isSending}
+                        selectedModel={selectedModel}
+                        onSelectModel={setSelectedModelId}
+                        authSession={authSession}
+                        quotaError={quotaError}
+                        onOpenAuthUpgrade={() => setAdminModalOpen(true)}
+                        onResetPreviewQuota={() => {
+                          setAuthSession(createAuthSession(authSession.role));
+                          setQuotaError(null);
+                        }}
+                        textareaRef={textareaRef}
+                      />
+                    </m.div>
+
+                    <m.div
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.5, delay: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                      className="flex flex-wrap items-center justify-center gap-2.5"
+                    >
+                      {QUICK_STARTERS.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <m.button
+                            key={item.label}
+                            whileHover={{ y: -2 }}
+                            whileTap={{ scale: 0.97 }}
+                            type="button"
+                            onClick={() => {
+                              setSelectedModelId(item.modelId);
+                              sendMessage(item.prompt, undefined, item.modelId);
+                            }}
+                            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] hover:border-white/[0.16] transition-colors whitespace-nowrap"
+                          >
+                            <Icon className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
+                            <span>{item.label}</span>
+                          </m.button>
+                        );
+                      })}
+                    </m.div>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="flex-1 overflow-y-auto custom-scrollbar">
+                    <div
+                      data-testid="chat-message-list"
+                      className="max-w-3xl mx-auto px-4 sm:px-6 py-7 space-y-8"
+                    >
+                      {activeSession.messages.map((msg, idx) => (
+                        <MessageBubble
+                          key={msg.id}
+                          message={msg}
+                          onSelectImage={setLightboxArtwork}
+                          onRegenerate={
+                            msg.role === 'assistant'
+                              ? () => handleRegenerateMessage(idx)
+                              : undefined
+                          }
+                        />
+                      ))}
+                      <div ref={messagesEndRef} />
+                    </div>
+                  </div>
+
+                  <div className="shrink-0 px-3.5 sm:px-6 pb-4 sm:pb-6 pt-2 bg-gradient-to-t from-[#06070A] via-[#06070A]/95 to-transparent">
                     <QuotaHaloComposer
                       value={inputValue}
                       onChange={(v) => {
@@ -672,293 +754,221 @@ export function AgentWorkspace({ initialStatus }: AgentWorkspaceProps) {
                       }}
                       textareaRef={textareaRef}
                     />
-                  </motion.div>
-
-                  {/* 3 Whisper-Thin Single-Line Starter Triggers */}
-                  <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.5, delay: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                    className="flex flex-wrap items-center justify-center gap-2.5"
-                  >
-                    {QUICK_STARTERS.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <motion.button
-                          key={item.label}
-                          whileHover={{ y: -2 }}
-                          whileTap={{ scale: 0.97 }}
-                          type="button"
-                          onClick={() => {
-                            setSelectedModelId(item.modelId);
-                            sendMessage(item.prompt, undefined, item.modelId);
-                          }}
-                          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] hover:border-white/[0.16] transition-colors whitespace-nowrap"
-                        >
-                          <Icon className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
-                          <span>{item.label}</span>
-                        </motion.button>
-                      );
-                    })}
-                  </motion.div>
-                </div>
-              </div>
-            ) : (
-              /* Active Streaming Conversation Canvas */
-              <>
-                <div className="flex-1 overflow-y-auto custom-scrollbar">
-                  <div
-                    data-testid="chat-message-list"
-                    className="max-w-3xl mx-auto px-4 sm:px-6 py-7 space-y-8"
-                  >
-                    {activeSession.messages.map((msg, idx) => (
-                      <MessageBubble
-                        key={msg.id}
-                        message={msg}
-                        onSelectImage={setLightboxArtwork}
-                        onRegenerate={
-                          msg.role === 'assistant'
-                            ? () => handleRegenerateMessage(idx)
-                            : undefined
-                        }
-                      />
-                    ))}
-                    <div ref={messagesEndRef} />
                   </div>
-                </div>
+                </>
+              )}
+            </main>
 
-                {/* Anchored Luminous Halo Composer */}
-                <div className="shrink-0 px-3.5 sm:px-6 pb-4 sm:pb-6 pt-2 bg-gradient-to-t from-[#06070A] via-[#06070A]/95 to-transparent">
-                  <QuotaHaloComposer
-                    value={inputValue}
-                    onChange={(v) => {
-                      setInputValue(v);
-                      if (quotaError) setQuotaError(null);
-                    }}
-                    onSubmit={() => sendMessage()}
-                    isSending={isSending}
-                    selectedModel={selectedModel}
-                    onSelectModel={setSelectedModelId}
-                    authSession={authSession}
-                    quotaError={quotaError}
-                    onOpenAuthUpgrade={() => setAdminModalOpen(true)}
-                    onResetPreviewQuota={() => {
-                      setAuthSession(createAuthSession(authSession.role));
-                      setQuotaError(null);
-                    }}
-                    textareaRef={textareaRef}
-                  />
-                </div>
-              </>
-            )}
-          </main>
-
-          {/* Left Slide-Over Minimal History Drawer */}
-          <AnimatePresence>
-            {historyOpen && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
-                onClick={() => setHistoryOpen(false)}
-                className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm"
-              >
-                <motion.aside
-                  initial={{ x: -290 }}
-                  animate={{ x: 0 }}
-                  exit={{ x: -290 }}
-                  transition={{ type: 'spring', stiffness: 380, damping: 34 }}
-                  onClick={(e) => e.stopPropagation()}
-                  aria-label="历史会话抽屉"
-                  className="w-[280px] max-w-[84vw] h-full bg-[#0B0E14] border-r border-white/[0.08] flex flex-col shadow-2xl"
+            {/* Left Slide-Over Minimal History Drawer */}
+            <AnimatePresence>
+              {historyOpen && (
+                <m.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  onClick={() => setHistoryOpen(false)}
+                  className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm"
                 >
-                  <div className="h-14 px-4 flex items-center justify-between border-b border-white/[0.07]">
-                    <span className="font-display font-semibold text-sm text-white">
-                      会话记录
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setHistoryOpen(false)}
-                      aria-label="关闭历史会话"
-                      className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06]"
-                    >
-                      <X className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  </div>
+                  <m.aside
+                    initial={{ x: -290 }}
+                    animate={{ x: 0 }}
+                    exit={{ x: -290 }}
+                    transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+                    onClick={(e) => e.stopPropagation()}
+                    aria-label="历史会话抽屉"
+                    className="w-[280px] max-w-[84vw] h-full bg-[#0B0E14] border-r border-white/[0.08] flex flex-col shadow-2xl"
+                  >
+                    <div className="h-14 px-4 flex items-center justify-between border-b border-white/[0.07]">
+                      <span className="font-display font-semibold text-sm text-white">
+                        会话记录
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setHistoryOpen(false)}
+                        aria-label="关闭历史会话"
+                        className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06]"
+                      >
+                        <X className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
 
-                  <div className="p-3">
-                    <button
-                      type="button"
-                      onClick={handleCreateSession}
-                      className="w-full h-10 rounded-xl bg-white text-slate-950 hover:bg-slate-100 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
-                    >
-                      <Plus className="w-4 h-4" aria-hidden="true" />
-                      <span>新建对话</span>
-                    </button>
-                  </div>
+                    <div className="p-3">
+                      <button
+                        type="button"
+                        onClick={handleCreateSession}
+                        className="w-full h-10 rounded-xl bg-white text-slate-950 hover:bg-slate-100 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Plus className="w-4 h-4" aria-hidden="true" />
+                        <span>新建对话</span>
+                      </button>
+                    </div>
 
-                  <div className="flex-1 overflow-y-auto custom-scrollbar px-2.5 pb-4 space-y-1">
-                    {sessions.map((session) => {
-                      const active = session.id === activeSession?.id;
-                      return (
-                        <div
-                          key={session.id}
-                          className={cn(
-                            'group flex items-center gap-1 rounded-xl transition-colors',
-                            active
-                              ? 'bg-white/[0.08] text-white'
-                              : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
-                          )}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveSessionId(session.id);
-                              setHistoryOpen(false);
-                            }}
-                            className="flex-1 min-w-0 text-left px-3 py-2.5 rounded-xl"
+                    <div className="flex-1 overflow-y-auto custom-scrollbar px-2.5 pb-4 space-y-1">
+                      {sessions.map((session) => {
+                        const active = session.id === activeSession?.id;
+                        return (
+                          <div
+                            key={session.id}
+                            className={cn(
+                              'group flex items-center gap-1 rounded-xl transition-colors',
+                              active
+                                ? 'bg-white/[0.08] text-white'
+                                : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
+                            )}
                           >
-                            <div className="text-xs font-medium truncate">
-                              {session.title}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveSessionId(session.id);
+                                setHistoryOpen(false);
+                              }}
+                              className="flex-1 min-w-0 text-left px-3 py-2.5 rounded-xl"
+                            >
+                              <div className="text-xs font-medium truncate">
+                                {session.title}
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                                {session.messages.length} 条消息 ·{' '}
+                                {formatSessionTime(session.updatedAt)}
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteSession(session.id)}
+                              aria-label={`删除会话：${session.title}`}
+                              className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 mr-1.5 w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-all shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="p-3.5 border-t border-white/[0.07]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHistoryOpen(false);
+                          setAuthSession(null);
+                        }}
+                        className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors"
+                      >
+                        <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>切换通行身份</span>
+                      </button>
+                    </div>
+                  </m.aside>
+                </m.div>
+              )}
+            </AnimatePresence>
+
+            {/* Right Slide-Over Minimal Visual Gallery Drawer (100% Client Canvas Art) */}
+            <AnimatePresence>
+              {galleryOpen && (
+                <m.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  onClick={() => setGalleryOpen(false)}
+                  className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm flex justify-end"
+                >
+                  <m.aside
+                    initial={{ x: 380 }}
+                    animate={{ x: 0 }}
+                    exit={{ x: 380 }}
+                    transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+                    onClick={(e) => e.stopPropagation()}
+                    aria-label="视觉作品画廊抽屉"
+                    className="w-[380px] max-w-[90vw] h-full bg-[#0B0E14] border-l border-white/[0.08] flex flex-col shadow-2xl"
+                  >
+                    <div className="h-14 px-5 flex items-center justify-between border-b border-white/[0.07]">
+                      <div className="flex items-center gap-2">
+                        <span className="font-display font-semibold text-sm text-white">
+                          视觉画廊
+                        </span>
+                        <span className="text-xs font-mono text-slate-500 tabular-nums">
+                          {gallery.length}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setGalleryOpen(false)}
+                        aria-label="关闭视觉画廊"
+                        className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06]"
+                      >
+                        <X className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-3.5">
+                      {gallery.map((art) => (
+                        <button
+                          key={art.id}
+                          type="button"
+                          onClick={() => setLightboxArtwork(art)}
+                          aria-label={`预览作品：${art.title}`}
+                          className="group block w-full text-left rounded-2xl overflow-hidden border border-white/[0.08] bg-white/[0.02] hover:border-white/[0.18] transition-colors"
+                        >
+                          <div className="relative aspect-[16/10] w-full overflow-hidden">
+                            <ResilientImage
+                              src={art.imageUrl}
+                              alt={art.prompt}
+                              title={art.title}
+                              seed={art.seed}
+                              className="w-full h-full"
+                              imageClassName="group-hover:scale-[1.04] transition-transform duration-700"
+                            />
+                          </div>
+                          <div className="px-3.5 py-2.5">
+                            <div className="text-xs font-medium text-slate-100 truncate">
+                              {art.title}
                             </div>
                             <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                              {session.messages.length} 条消息 ·{' '}
-                              {formatSessionTime(session.updatedAt)}
+                              {art.style} · {art.aspectRatio}
                             </div>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSession(session.id)}
-                            aria-label={`删除会话：${session.title}`}
-                            className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 mr-1.5 w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-all shrink-0"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="p-3.5 border-t border-white/[0.07]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setHistoryOpen(false);
-                        setAuthSession(null);
-                      }}
-                      className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors"
-                    >
-                      <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>切换通行身份</span>
-                    </button>
-                  </div>
-                </motion.aside>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Right Slide-Over Minimal Visual Gallery Drawer */}
-          <AnimatePresence>
-            {galleryOpen && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
-                onClick={() => setGalleryOpen(false)}
-                className="fixed inset-0 z-40 bg-black/65 backdrop-blur-sm flex justify-end"
-              >
-                <motion.aside
-                  initial={{ x: 380 }}
-                  animate={{ x: 0 }}
-                  exit={{ x: 380 }}
-                  transition={{ type: 'spring', stiffness: 360, damping: 34 }}
-                  onClick={(e) => e.stopPropagation()}
-                  aria-label="视觉作品画廊抽屉"
-                  className="w-[380px] max-w-[90vw] h-full bg-[#0B0E14] border-l border-white/[0.08] flex flex-col shadow-2xl"
-                >
-                  <div className="h-14 px-5 flex items-center justify-between border-b border-white/[0.07]">
-                    <div className="flex items-center gap-2">
-                      <span className="font-display font-semibold text-sm text-white">
-                        视觉画廊
-                      </span>
-                      <span className="text-xs font-mono text-slate-500 tabular-nums">
-                        {gallery.length}
-                      </span>
+                          </div>
+                        </button>
+                      ))}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setGalleryOpen(false)}
-                      aria-label="关闭视觉画廊"
-                      className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06]"
-                    >
-                      <X className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  </div>
+                  </m.aside>
+                </m.div>
+              )}
+            </AnimatePresence>
 
-                  <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-3.5">
-                    {gallery.map((art) => (
-                      <button
-                        key={art.id}
-                        type="button"
-                        onClick={() => setLightboxArtwork(art)}
-                        aria-label={`预览作品：${art.title}`}
-                        className="group block w-full text-left rounded-2xl overflow-hidden border border-white/[0.08] bg-white/[0.02] hover:border-white/[0.18] transition-colors"
-                      >
-                        <div className="relative aspect-[16/10] w-full overflow-hidden">
-                          <ResilientImage
-                            src={art.imageUrl}
-                            alt={art.prompt}
-                            title={art.title}
-                            className="w-full h-full"
-                            imageClassName="group-hover:scale-[1.04] transition-transform duration-700"
-                            sizes="360px"
-                          />
-                        </div>
-                        <div className="px-3.5 py-2.5">
-                          <div className="text-xs font-medium text-slate-100 truncate">
-                            {art.title}
-                          </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                            {art.style} · {art.aspectRatio}
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </motion.aside>
-              </motion.div>
+            {/* Dynamically Loaded Modals (Zero Initial Bundle Overhead) */}
+            {adminModalOpen && (
+              <AdminSystemPromptModal
+                open={adminModalOpen}
+                onClose={() => setAdminModalOpen(false)}
+                authSession={authSession}
+                onUpgradeAuth={(next) => {
+                  setAuthSession(next);
+                  setQuotaError(null);
+                }}
+                onLogoutToGate={() => setAuthSession(null)}
+                systemPrompt={systemPrompt}
+                onSaveSystemPrompt={handleSaveSystemPrompt}
+                enabledTools={enabledTools}
+                onToggleTool={handleToggleTool}
+                runtimeMode={runtimeMode}
+                onChangeRuntimeMode={setRuntimeMode}
+                serverStatus={serverStatus}
+              />
             )}
-          </AnimatePresence>
 
-          {/* Admin System Prompt & Permission Modal */}
-          <AdminSystemPromptModal
-            open={adminModalOpen}
-            onClose={() => setAdminModalOpen(false)}
-            authSession={authSession}
-            onUpgradeAuth={(next) => {
-              setAuthSession(next);
-              setQuotaError(null);
-            }}
-            onLogoutToGate={() => setAuthSession(null)}
-            systemPrompt={systemPrompt}
-            onSaveSystemPrompt={handleSaveSystemPrompt}
-            enabledTools={enabledTools}
-            onToggleTool={handleToggleTool}
-            runtimeMode={runtimeMode}
-            onChangeRuntimeMode={setRuntimeMode}
-            serverStatus={serverStatus}
-          />
-
-          {/* Fullscreen Image Lightbox */}
-          <ImageLightbox
-            artwork={lightboxArtwork}
-            onClose={() => setLightboxArtwork(null)}
-            onRefineInChat={handleRefineImageInChat}
-          />
-        </motion.div>
-      )}
-    </AnimatePresence>
+            {lightboxArtwork && (
+              <ImageLightbox
+                artwork={lightboxArtwork}
+                onClose={() => setLightboxArtwork(null)}
+                onRefineInChat={handleRefineImageInChat}
+              />
+            )}
+          </m.div>
+        )}
+      </AnimatePresence>
+    </LazyMotion>
   );
 }

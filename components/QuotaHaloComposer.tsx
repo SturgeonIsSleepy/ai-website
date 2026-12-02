@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence } from 'motion/react';
 import {
   ArrowUp,
   ChevronDown,
@@ -101,7 +101,7 @@ export function QuotaHaloComposer({
   return (
     <div className="relative w-full max-w-3xl mx-auto">
       {/* Ambient volumetric halo aura behind the composer */}
-      <motion.div
+      <m.div
         aria-hidden="true"
         animate={{
           opacity: halo.ratio <= 0 ? 0.12 : focused || isSending ? 0.65 : 0.36,
@@ -160,7 +160,7 @@ export function QuotaHaloComposer({
           />
 
           {/* Soft blurred luminous halo arc representing remaining quota */}
-          <motion.rect
+          <m.rect
             x={1.25}
             y={1.25}
             width={Math.max(10, boxSize.width - 2.5)}
@@ -183,7 +183,7 @@ export function QuotaHaloComposer({
           />
 
           {/* Crisp luminous perimeter edge */}
-          <motion.rect
+          <m.rect
             x={1.25}
             y={1.25}
             width={Math.max(10, boxSize.width - 2.5)}
@@ -208,7 +208,7 @@ export function QuotaHaloComposer({
         {/* Floating Model Selector Popover */}
         <AnimatePresence>
           {modelMenuOpen && (
-            <motion.div
+            <m.div
               role="listbox"
               aria-label="选择 Magpie 模型"
               initial={{ opacity: 0, y: 10, scale: 0.97 }}
@@ -260,7 +260,7 @@ export function QuotaHaloComposer({
                   </button>
                 );
               })}
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
 
@@ -295,7 +295,7 @@ export function QuotaHaloComposer({
           {/* Quota Exhausted Inline Action */}
           <AnimatePresence>
             {(quotaError || !canAfford) && (
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: 'auto' }}
                 exit={{ opacity: 0, height: 0 }}
@@ -328,7 +328,7 @@ export function QuotaHaloComposer({
                     </button>
                   </div>
                 </div>
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
 
@@ -408,7 +408,7 @@ export function QuotaHaloComposer({
               </div>
 
               {/* Magnetic Send Button */}
-              <motion.button
+              <m.button
                 whileHover={{ scale: 1.04 }}
                 whileTap={{ scale: 0.94 }}
                 type="submit"
@@ -421,7 +421,7 @@ export function QuotaHaloComposer({
                 ) : (
                   <ArrowUp className="w-4 h-4 stroke-[2.25]" aria-hidden="true" />
                 )}
-              </motion.button>
+              </m.button>
             </div>
           </div>
         </form>

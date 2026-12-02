@@ -81,7 +81,7 @@ export const CURATED_ARTWORK_CATALOG: Array<{
 }> = [
   {
     id: 'art-jiangnan',
-    imageUrl: '/images/cyber-jiangnan.jpg',
+    imageUrl: 'procedural:cyber-jiangnan',
     title: '雨夜江南 · 玻璃廊桥',
     style: '建筑空间',
     aspectRatio: '16:9',
@@ -90,7 +90,7 @@ export const CURATED_ARTWORK_CATALOG: Array<{
   },
   {
     id: 'art-observatory',
-    imageUrl: '/images/orbital-observatory.jpg',
+    imageUrl: 'procedural:orbital-observatory',
     title: '蓝调雪峰 · 天文观景台',
     style: '建筑空间',
     aspectRatio: '16:9',
@@ -99,7 +99,7 @@ export const CURATED_ARTWORK_CATALOG: Array<{
   },
   {
     id: 'art-industrial',
-    imageUrl: '/images/minimal-industrial.jpg',
+    imageUrl: 'procedural:minimal-industrial',
     title: '瓷白钛金 · 桌面声学音箱',
     style: '产品静物',
     aspectRatio: '4:3',
@@ -108,7 +108,7 @@ export const CURATED_ARTWORK_CATALOG: Array<{
   },
   {
     id: 'art-magpie-ink',
-    imageUrl: '/images/ink-botanical.jpg',
+    imageUrl: 'procedural:ink-botanical',
     title: '寒梅栖鹊 · 当代水墨',
     style: '水墨概念',
     aspectRatio: '3:4',
@@ -117,7 +117,7 @@ export const CURATED_ARTWORK_CATALOG: Array<{
   },
   {
     id: 'art-sculpture',
-    imageUrl: '/images/data-sculpture.jpg',
+    imageUrl: 'procedural:data-sculpture',
     title: '光学棱镜 · 几何雕塑',
     style: '几何雕塑',
     aspectRatio: '1:1',

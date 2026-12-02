@@ -1,10 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import {
-  Plus_Jakarta_Sans,
-  Manrope,
-  JetBrains_Mono,
-  Noto_Sans_SC,
-} from 'next/font/google';
+import { Plus_Jakarta_Sans, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 
 const jakarta = Plus_Jakarta_Sans({
@@ -14,52 +9,35 @@ const jakarta = Plus_Jakarta_Sans({
   display: 'swap',
 });
 
-const manrope = Manrope({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-manrope',
-  display: 'swap',
-});
-
 const jetbrains = JetBrains_Mono({
   subsets: ['latin'],
-  weight: ['400', '500', '600'],
+  weight: ['400', '500'],
   variable: '--font-jetbrains',
   display: 'swap',
 });
 
-const notoSansSC = Noto_Sans_SC({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-noto-sc',
-  display: 'swap',
-});
-
 export const metadata: Metadata = {
-  title: 'Magpie AI Agent — 智能对话、工具调用与图像生成工作台',
+  title: 'Magpie AI Agent — 极简多模态智能工作台',
   description:
-    '面向 Magpie 服务端模型的下一代网页端 AI Agent 预览工作台，集成多轮流式对话、可视化工具调用与图像生成工坊。',
+    '面向 Magpie 服务端模型的超轻量网页端 AI Agent 工作台，全客户端绘制与极简光晕交互。',
   openGraph: {
-    title: 'Magpie AI Agent — 智能对话、工具调用与图像生成工作台',
+    title: 'Magpie AI Agent — 极简多模态智能工作台',
     description:
-      '面向 Magpie 服务端模型的下一代网页端 AI Agent 预览工作台，集成多轮流式对话、可视化工具调用与图像生成工坊。',
+      '面向 Magpie 服务端模型的超轻量网页端 AI Agent 工作台，全客户端绘制与极简光晕交互。',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Magpie AI Agent',
     description:
-      '面向 Magpie 服务端模型的网页端 AI Agent 预览工作台，支持对话、工具调用与图像生成。',
+      '面向 Magpie 服务端模型的超轻量网页端 AI Agent 工作台，全客户端绘制与极简光晕交互。',
   },
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#F7F8FA' },
-    { media: '(prefers-color-scheme: dark)', color: '#0B0E14' },
-  ],
+  themeColor: '#06070A',
 };
 
 export default function RootLayout({
@@ -70,7 +48,7 @@ export default function RootLayout({
   return (
     <html
       lang="zh-CN"
-      className={`dark ${jakarta.variable} ${manrope.variable} ${jetbrains.variable} ${notoSansSC.variable}`}
+      className={`dark ${jakarta.variable} ${jetbrains.variable}`}
       suppressHydrationWarning
     >
       <body

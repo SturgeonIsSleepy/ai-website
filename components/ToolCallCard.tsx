@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence } from 'motion/react';
 import {
   Check,
   ChevronDown,
@@ -71,7 +71,7 @@ export function ToolCallCard({ call, index }: ToolCallCardProps) {
   };
 
   return (
-    <motion.div
+    <m.div
       initial={{ opacity: 0, y: 8, filter: 'blur(4px)' }}
       animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
       transition={{ duration: 0.28, delay: index * 0.05, ease: [0.16, 1, 0.3, 1] }}
@@ -79,7 +79,7 @@ export function ToolCallCard({ call, index }: ToolCallCardProps) {
     >
       {/* Kinetic top scanline while running */}
       {call.status === 'running' && (
-        <motion.div
+        <m.div
           aria-hidden="true"
           initial={{ x: '-100%' }}
           animate={{ x: '200%' }}
@@ -145,7 +145,7 @@ export function ToolCallCard({ call, index }: ToolCallCardProps) {
 
       <AnimatePresence initial={false}>
         {expanded && (
-          <motion.div
+          <m.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
@@ -183,9 +183,9 @@ export function ToolCallCard({ call, index }: ToolCallCardProps) {
                 </pre>
               </div>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
-    </motion.div>
+    </m.div>
   );
 }
